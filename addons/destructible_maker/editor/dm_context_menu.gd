@@ -1,7 +1,8 @@
 @tool
 extends EditorContextMenuPlugin
 ## Right-click menu entries: "Make Destructible" / "Make Destructible Part"
-## in the Scene tree, and "Make Destructible" on model files in the FileSystem.
+## in the Scene tree, and "Make Destructible" on model files in the FileSystem. With "Bake automatically"
+## on (the default) it bakes right away; the dock then shows the settings to fine-tune.
 
 const Ops := preload("res://addons/destructible_maker/editor/dm_scene_ops.gd")
 

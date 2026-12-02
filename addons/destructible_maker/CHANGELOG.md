@@ -9,6 +9,12 @@ On ten real models (glTF and FBX: a castle, vehicles, weapons, characters, scann
 collision where nothing was drawn 30–54% of the time; now 0%. Rigid props get one shape per piece instead
 of one hull round the whole object, and lose collision where pieces break off.
 
+**One right-click does it all.** Right-click an object in the 3D view, the Scene dock or the
+FileSystem, choose **Make Destructible**, and it bakes straight away with settings picked from the
+object's size. The dock shows the settings: change the piece size or anything else and it re-bakes by
+itself (untick **Bake automatically** to bake only on demand). The crack preview now stays on the model
+(it used to fill the model's whole bounding box, and briefly showed the previous object's lines).
+
 **Any model, any format, found by itself.**
 - Right-click works on a model already in your scene (its root node), groups of meshes and CSG, not only
   on a single `MeshInstance3D`.

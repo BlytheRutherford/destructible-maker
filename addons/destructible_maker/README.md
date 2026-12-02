@@ -28,20 +28,22 @@ Turn the check off in **Editor Settings > Destructible Maker > Check For Updates
 
 ## Make something breakable
 
-1. **Right-click** the thing to break and choose **Make Destructible**. Any of these work, with nothing to
-   choose: the file type is detected by itself.
-   - A model file in the FileSystem: `.glb`, `.gltf`, `.fbx`, `.obj`, `.blend`, `.dae`, or a `.tscn` scene.
-   - A model you already dropped into your scene (its root node, with all its parts).
-   - A `MeshInstance3D`, a group of meshes, or a CSG shape.
-2. The **Destructible** dock opens. It sets itself up from the object's size: small things become props
-   that fall and tumble (*Rigid*), big things become standing structures held up from the bottom (*Static*).
-   Coloured lines in the 3D view show where it will crack.
-3. Change anything you like: **Piece size** (*Chunky* to *Fine*), **Shuffle cracks**, the **Pattern**
-   (*Uniform*, *Impact-focused*, *Layered* bricks), the **Physics**.
-4. Click **Bake**. Watch the progress bar (or click **Cancel**).
-5. Done. The object is replaced by its breakable version (**Ctrl+Z** brings the old one back). For a model
-   file, a ready `.tscn` is saved next to it: drag it into your level.
-6. Press Play and call `DestructionServer.explode(position)` from your rocket or grenade.
+1. **Right-click** the thing to break and choose **Make Destructible**. Right-click it wherever you see
+   it, with nothing to choose (the file type is detected by itself):
+   - **in the 3D view**: a quick right-click on the object (holding and dragging still moves the camera);
+   - in the **Scene** dock: a model you dropped in (its root node, with all its parts), a `MeshInstance3D`,
+     a group of meshes or a CSG shape;
+   - in the **FileSystem**: a model file (`.glb`, `.gltf`, `.fbx`, `.obj`, `.blend`, `.dae`) or a `.tscn`.
+2. That's it: it bakes right away. Small things become props that fall and tumble (*Rigid*), big things
+   standing structures held up from the bottom (*Static*). The object is replaced by its breakable version
+   (**Ctrl+Z** brings the old one back). For a model file, a ready `.tscn` is saved next to it: drag it
+   into your level.
+3. Want it different? The **Destructible** dock on the right shows the settings. Change **Piece size**
+   (*Chunky* to *Fine*), **Shuffle cracks**, the **Pattern** (*Uniform*, *Impact-focused*, *Layered*
+   bricks) or the **Physics**, and it re-bakes by itself a moment later. Coloured lines in the 3D view show
+   where it will crack. (Untick **Bake automatically** to bake only when you click **Bake**: handy for
+   very big models.)
+4. Press Play and call `DestructionServer.explode(position)` from your rocket or grenade.
 
 Baked files are saved next to the source in `<name>_destructible/`. To re-bake, select the destructible
 node, change settings, and click **Bake** again: the files are overwritten cleanly and the piece ids stay

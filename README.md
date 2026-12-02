@@ -1,6 +1,6 @@
 # Destructible Maker
 
-**Break anything in your Godot 4 game, with no lag.** Right-click a model, click **Bake**, blow it up.
+**Break anything in your Godot 4 game, with no lag.** Right-click a model, choose **Make Destructible**, blow it up.
 
 Free (CC BY 4.0) by **Blythe Rutherford**. Use it in any project, including commercial games; just credit
 "Destructible Maker by Blythe Rutherford".
@@ -22,8 +22,9 @@ Then tick **Destructible Maker** in **Project > Project Settings > Plugins**.
 
 ## Use
 
-1. Right-click a model (in the FileSystem or in your scene) and choose **Make Destructible**.
-2. Click **Bake**.
+1. Right-click a model (in the 3D view, the Scene dock or the FileSystem) and choose **Make Destructible**.
+   It bakes right away.
+2. Adjust the piece size and other settings in the **Destructible** dock if you like: it re-bakes by itself.
 3. Call `DestructionServer.explode(position)` from your rocket, grenade or bullet.
 
 The full guide is in [addons/destructible_maker/README.md](addons/destructible_maker/README.md), and the

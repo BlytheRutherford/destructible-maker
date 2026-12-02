@@ -62,6 +62,10 @@ var _cancel_btn: Button
 var _progress: ProgressBar
 var _status: Label
 var _building_ui := false
+var _auto_check: CheckBox
+var _quiet := 0              # > 0 while settings change from code (no auto re-bake)
+var _rebake_timer := -1.0     # counts down to an automatic re-bake after a setting changes
+const SETTING_AUTO := "destructible_maker/bake_automatically"
 var _update_box: VBoxContainer
 var _update_label: Label
 var _update_btn: Button
@@ -112,7 +116,7 @@ func _build_ui() -> void:
 	ver.add_theme_font_size_override("font_size", 11)
 	add_child(ver)
 	_source_label = Label.new()
-	_source_label.text = "Right-click a mesh > Make Destructible, or select one."
+	_source_label.text = "Right-click any model (in the 3D view, the Scene dock or the FileSystem) and choose Make Destructible."
 	_source_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_source_label)
 
@@ -256,7 +260,9 @@ func _build_ui() -> void:
 	_debris.value_changed.connect(func(v: float) -> void: _debris_label.text = "%d per blast" % int(v))
 	deb_row.add_child(_debris_label)
 	_preview_check = _check("Live crack preview", true, "Shows where the cracks will be in the 3D view.")
-	_preview_check.toggled.connect(func(_on: bool) -> void: _settings_changed())
+	_preview_check.toggled.connect(func(_on: bool) -> void:
+		_preview_dirty = true
+		_preview_timer = 0.05)
 	var col_row := _row("Collision")
 	_collision = OptionButton.new()
 	_collision.add_item("Exact (no invisible walls)", 0)
@@ -289,6 +295,14 @@ func _build_ui() -> void:
 	_warn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_warn.add_theme_color_override("font_color", Color(1.0, 0.72, 0.3))
 	add_child(_warn)
+	var es := EditorInterface.get_editor_settings()
+	_auto_check = _check("Bake automatically", true if not es.has_setting(SETTING_AUTO) else bool(es.get_setting(SETTING_AUTO)),
+		"Make Destructible bakes right away, and changing a setting here re-bakes it a moment later.
+Turn off to bake only when you click Bake (handy for very big models).")
+	_auto_check.toggled.connect(func(on: bool) -> void:
+		EditorInterface.get_editor_settings().set_setting(SETTING_AUTO, on)
+		if not on:
+			_rebake_timer = -1.0)
 	var bake_row := HBoxContainer.new()
 	_bake_btn = Button.new()
 	_bake_btn.text = "Bake"
@@ -390,6 +404,17 @@ func _on_preset_changed() -> void:
 func set_source(p_src: Dictionary) -> void:
 	if is_baking():
 		return
+	_quiet += 1
+	_set_source(p_src)
+	_quiet -= 1
+	_rebake_timer = -1.0
+
+
+func _set_source(p_src: Dictionary) -> void:
+	# Hide the old object's crack lines at once; the new ones appear when they're ready.
+	_clear_preview()
+	if _preview_task >= 0 and _preview_job:
+		_preview_job.cancelled = true
 	src = p_src
 	_impact_point = null
 	_impact_label.text = "centre"
@@ -606,10 +631,12 @@ func get_settings() -> Dictionary:
 
 ## Lets tests set any panel value by settings key.
 func apply_settings(s: Dictionary) -> void:
+	_quiet += 1
 	_load_settings(s)
 	if s.has("piece_count"):
 		_size_spin.value = s.piece_count
 	_settings_changed()
+	_quiet -= 1
 
 
 func _settings_changed() -> void:
@@ -618,6 +645,16 @@ func _settings_changed() -> void:
 	_preview_dirty = true
 	_preview_timer = 0.25
 	_refresh_enabled()
+	# Something already baked and the user changed a setting: re-bake once they stop changing things.
+	if _quiet == 0 and _auto_check and _auto_check.button_pressed and src.get("kind", -1) == Ops.Kind.REBAKE:
+		_rebake_timer = 0.9
+		_status.text = "Re-baking with the new settings…"
+
+
+## Bakes now when "Bake automatically" is on (used by Make Destructible).
+func auto_bake() -> void:
+	if _auto_check.button_pressed and not _bake_btn.disabled:
+		start_bake()
 
 
 func _refresh_enabled() -> void:
@@ -637,6 +674,13 @@ func _process(delta: float) -> void:
 	if not is_inside_tree():
 		return
 	_poll_bake()
+	if _rebake_timer >= 0.0:
+		_rebake_timer -= delta
+		if _rebake_timer < 0.0:
+			if is_baking():
+				_rebake_timer = 0.3  # wait for the bake that's running
+			elif not _bake_btn.disabled:
+				start_bake()
 	if _preview_task >= 0 and WorkerThreadPool.is_task_completed(_preview_task):
 		WorkerThreadPool.wait_for_task_completion(_preview_task)
 		_preview_task = -1

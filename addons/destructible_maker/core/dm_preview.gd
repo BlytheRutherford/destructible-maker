@@ -32,9 +32,18 @@ func compute(source: DMGeometry.TriSet, settings: Dictionary) -> void:
 		return
 	surface_mode = source.tri_count() * cells.size() * 7 <= SURFACE_BUDGET
 	var comps: Array = []
+	var part_boxes: Array[AABB] = []
 	if surface_mode:
 		for c in DMGeometry.components(source):
 			comps.append([c, DMGeometry.subset(source, c).get_aabb()])
+	else:
+		# Big meshes: cell outlines, cut to the boxes of the model's separate parts so the lines
+		# stay on the model instead of filling its whole bounding box.
+		var pad := bounds.get_longest_axis_size() * 0.005
+		for c in DMGeometry.components(source):
+			part_boxes.append(DMGeometry.subset(source, c).get_aabb().grow(pad))
+		if part_boxes.size() > 600:
+			part_boxes = [box]
 	for ci in cells.size():
 		if cancelled:
 			return
@@ -47,10 +56,15 @@ func compute(source: DMGeometry.TriSet, settings: Dictionary) -> void:
 			var poly: PackedVector3Array = f.poly
 			if not surface_mode:
 				for k in poly.size():
-					lines.append(poly[k])
-					lines.append(poly[(k + 1) % poly.size()])
-					colors.append(col)
-					colors.append(col)
+					var a0 := poly[k]
+					var a1 := poly[(k + 1) % poly.size()]
+					for pb in part_boxes:
+						var seg := clip_segment(a0, a1, pb)
+						if seg.size() == 2:
+							lines.append(seg[0])
+							lines.append(seg[1])
+							colors.append(col)
+							colors.append(col)
 				continue
 			var n := (poly[1] - poly[0]).cross(poly[2] - poly[0]).normalized()
 			var d := n.dot(poly[0])
@@ -80,6 +94,31 @@ func compute(source: DMGeometry.TriSet, settings: Dictionary) -> void:
 							lines.append(n * d + u * p1.x + v * p1.y)
 							colors.append(col)
 							colors.append(col)
+
+
+## The part of segment a-b inside box (Liang-Barsky), or an empty array.
+static func clip_segment(a: Vector3, b: Vector3, box: AABB) -> PackedVector3Array:
+	var t0 := 0.0
+	var t1 := 1.0
+	var d := b - a
+	var lo := box.position
+	var hi := box.end
+	for ax in 3:
+		if absf(d[ax]) < 1e-12:
+			if a[ax] < lo[ax] or a[ax] > hi[ax]:
+				return PackedVector3Array()
+			continue
+		var ta := (lo[ax] - a[ax]) / d[ax]
+		var tb := (hi[ax] - a[ax]) / d[ax]
+		if ta > tb:
+			var tmp := ta
+			ta = tb
+			tb = tmp
+		t0 = maxf(t0, ta)
+		t1 = minf(t1, tb)
+		if t0 >= t1:
+			return PackedVector3Array()
+	return PackedVector3Array([a + d * t0, a + d * t1])
 
 
 static func _pair_color(a: int, b: int) -> Color:
