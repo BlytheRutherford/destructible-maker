@@ -16,7 +16,24 @@ itself (untick **Bake automatically** to bake only on demand). The crack preview
 (it used to fill the model's whole bounding box, and briefly showed the previous object's lines).
 
 **Choose what broken pieces do.** New **Broken pieces** setting: *Fall, then vanish* (as before), *Fall
-and stay* (they land and stay as solid rubble you can walk on), or *Vanish at once*.
+and stay* (they land and stay as solid rubble you can walk on), or *Vanish at once*. Rubble stays cheap:
+one static body and one merged mesh per object, built on a worker thread from data saved at bake time.
+
+**Open models break as solids.** A head open at the neck, a helmet or a mug without a base used to
+break as a paper-thin shell you could see through. Small holes are now filled before cutting (hidden
+while intact, drawn with the inside material once broken); flat sheets and cards are left as they are.
+
+**Insides match the outside.** Broken insides used to be a plain stone colour on everything. Now they take
+the colour of the outside surface next to them (plain colours, textures and vertex colours), so a red chair
+breaks red and a wooden board breaks wood-brown, with a light grain so cut faces aren't flat. Untick
+**Match outside** to pick one colour, or set an **Inside material** to use your own.
+
+**Glowing glTF models keep their look when broken.** Pieces of a model with an emission texture turned
+solid white (the colour and the texture were added instead of multiplied).
+
+**Smoother editor.** Make Destructible on an object that is already destructible bakes it again. Bake
+progress shows at the top of the dock. The crack preview hides when nothing is selected and when its
+model's scene is closed.
 
 **Any model, any format, found by itself.**
 - Right-click works on a model already in your scene (its root node), groups of meshes and CSG, not only

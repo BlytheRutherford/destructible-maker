@@ -22,6 +22,7 @@ uniform float specular : hint_range(0.0, 1.0) = 0.5;
 uniform sampler2D texture_metallic : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform vec4 emission : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emission_energy = 1.0;
+uniform bool emission_multiply = false;
 uniform sampler2D texture_emission : source_color, hint_default_black, filter_linear_mipmap, repeat_enable;
 uniform vec3 uv1_scale = vec3(1.0);
 uniform vec3 uv1_offset = vec3(0.0);
@@ -50,5 +51,6 @@ void fragment() {
 		AO_LIGHT_AFFECT = ao_light_affect;
 	}
 	SPECULAR = specular;
-	EMISSION = (emission.rgb + texture(texture_emission, UV).rgb) * emission_energy;
+	vec3 dm_etex = texture(texture_emission, UV).rgb;
+	EMISSION = (emission_multiply ? emission.rgb * dm_etex : emission.rgb + dm_etex) * emission_energy;
 }

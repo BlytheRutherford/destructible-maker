@@ -64,6 +64,11 @@ choose **Make Destructible Part**. Pick the bone, click **Bake**. Call `pop(dire
 - **Collision**: *Exact* (default) makes each standing piece collide with its own shape, so doorways,
   windows, corners and hollow parts stay open, before and after breaking. *Convex hulls* is a little cheaper
   but fills dents and openings. Rigid props and flying debris use one simple convex shape per piece.
+- **Inside colour / Inside material**: what the broken insides look like. With **Match outside** on (the
+  default) they take the colour of the outside next to them, from plain colours, textures and vertex
+  colours: a red chair breaks red, a wooden board breaks wood-brown. They're a little darker, with a light
+  grain, so the cracks still show. Untick it to pick one colour. Or drop any material in **Inside
+  material** (stone, bare wood, raw metal, glowing lava): it overrides both.
 - **Max triangles** (default 60 000): very detailed models (scans, AI-generated models, sculpts) are
   simplified to about this many triangles before breaking, so baking takes seconds instead of minutes.
   0 = never simplify.
@@ -117,7 +122,11 @@ $House.apply_state(lost)             # load or receive
 - Collision: one `StaticBody3D` per section (8–16 pieces). Broken shapes are disabled, never freed.
 - The blast point is turned into local space once; whole sections are skipped by their bounding box.
 - Debris comes from a pool: at most 6 per blast and 28 alive, 3.6 s each, on layer 16 so it never pushes players (mask 1). Debris shapes have at most 42 points, and parked debris is kinematic, so waking it is cheap.
-- Debris materials and physics are warmed up at load.
+- Everything slow happens when you bake, in the editor: cutting, collision shapes, and the mesh data rubble
+  needs. The game only loads files; debris materials and physics are warmed up at load.
+- *Fall and stay* rubble: all of an object's rubble is one static body and one merged mesh (one draw call
+  per material, built on a worker thread). Pieces that drop straight down are placed a few per frame.
+  Measured: a blast 0.2–1 ms, no frame after it slower than a normal frame.
 
 ## Limits
 

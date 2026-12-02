@@ -43,6 +43,8 @@ var _pick_btn: Button
 var _impact_label: Label
 var _foundation: OptionButton
 var _interior: EditorResourcePicker
+var _in_match: CheckBox
+var _in_color: ColorPickerButton
 var _preset: OptionButton
 var _support: CheckBox
 var _explosions: CheckBox
@@ -215,11 +217,31 @@ func _build_ui() -> void:
 	_foundation.size_flags_horizontal = SIZE_EXPAND_FILL
 	found_row.add_child(_foundation)
 
+	var inside_row := _row("Inside colour")
+	_in_match = CheckBox.new()
+	_in_match.text = "Match outside"
+	_in_match.button_pressed = true
+	_in_match.tooltip_text = "On: the broken insides take the colour of the outside next to them.\nOff: they use the colour on the right."
+	inside_row.add_child(_in_match)
+	_in_color = ColorPickerButton.new()
+	_in_color.color = Color(0.45, 0.4, 0.35)
+	_in_color.edit_alpha = false
+	_in_color.disabled = true
+	_in_color.custom_minimum_size = Vector2(40, 0)
+	_in_color.size_flags_horizontal = SIZE_EXPAND_FILL
+	_in_color.tooltip_text = "Colour of the broken insides (when Match outside is off)."
+	inside_row.add_child(_in_color)
+	_in_match.toggled.connect(func(on: bool) -> void:
+		_in_color.disabled = on
+		_settings_changed())
+	_in_color.color_changed.connect(func(_c: Color) -> void: _settings_changed())
+
 	var int_row := _row("Inside material")
 	_interior = EditorResourcePicker.new()
 	_interior.base_type = "Material"
 	_interior.size_flags_horizontal = SIZE_EXPAND_FILL
-	_interior.tooltip_text = "Material for the broken insides. Empty = plain stone colour."
+	_interior.tooltip_text = "Your own material for the broken insides (stone, wood, metal, anything).\nOverrides Inside colour. Empty: use Inside colour."
+	_interior.resource_changed.connect(func(_r: Resource) -> void: _settings_changed())
 	int_row.add_child(_interior)
 
 	var pre_row := _row("Physics")
@@ -337,6 +359,10 @@ Turn off to bake only when you click Bake (handy for very big models).")
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(_status)
+	# Progress and result sit right under the model's name: a bake starts by itself on Make Destructible,
+	# and at the bottom of a long dock it would run out of sight.
+	move_child(_progress, _bone_row.get_index() + 1)
+	move_child(_status, _progress.get_index() + 1)
 	_building_ui = false
 	_refresh_enabled()
 
@@ -600,6 +626,12 @@ func _load_settings(s: Dictionary) -> void:
 	if s.has("preset"):
 		_preset.select(_preset.get_item_index(int(s.preset)))
 	_interior.edited_resource = s.get("interior_material")
+	var ic = s.get("interior_color")
+	var custom: bool = ic is Color and (ic as Color).a > 0.0
+	_in_match.button_pressed = not custom
+	_in_color.disabled = not custom
+	if custom:
+		_in_color.color = Color(ic.r, ic.g, ic.b, 1.0)
 	for k in [["support_collapse", _support], ["break_on_explosions", _explosions], ["break_on_hits", _hits]]:
 		if s.has(k[0]):
 			(k[1] as CheckBox).button_pressed = s[k[0]]
@@ -631,6 +663,7 @@ func get_settings() -> Dictionary:
 		"pattern": _pattern.get_selected_id(),
 		"impact_point": _impact_point if _pattern.get_selected_id() == DMVoronoi.Pattern.IMPACT else null,
 		"interior_material": _interior.edited_resource,
+		"interior_color": Color(0, 0, 0, 0) if _in_match.button_pressed else Color(_in_color.color, 1.0),
 		"preset": _preset.get_selected_id(),
 		"foundation_side": _foundation.get_selected_id(),
 		"use_name_prefix": true,
@@ -728,10 +761,23 @@ func _process(delta: float) -> void:
 			else:
 				_preview_dirty = false
 				_start_preview()
-	if _preview_node and is_instance_valid(_preview_node) and _has_xf:
+	if _preview_node and is_instance_valid(_preview_node) and _preview_node.visible:
 		_update_xf()
 		if _has_xf:
 			_preview_node.global_transform = _source_xf
+		else:
+			# The model was deleted, or its scene closed or switched away: don't leave its cracks behind.
+			_clear_preview()
+
+
+## Hides the crack lines while nothing is selected; show_preview() brings them back.
+func hide_preview() -> void:
+	_clear_preview()
+
+
+func show_preview() -> void:
+	_preview_dirty = true
+	_preview_timer = 0.0
 
 
 func _start_preview() -> void:

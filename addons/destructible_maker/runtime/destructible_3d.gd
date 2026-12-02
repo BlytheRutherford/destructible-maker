@@ -81,13 +81,21 @@ var _shapes: Array[CollisionShape3D] = []
 var _bodies: Array[StaticBody3D] = []
 var _built := false
 var _rubble: StaticBody3D
-var _rubble_items: Array = []
+var _rubble_items: Array = []          # {id, piece, xf, mi (until merged), cs}
+var _rubble_mi: MeshInstance3D
+var _rubble_next_id := 0
+var _rubble_dirty := false
+var _rubble_merge_at := 0
+var _rubble_task := -1
+var _rubble_job: Dictionary = {}
+var _drop_queue := PackedInt32Array()
 var _destroyed_emitted := false
 
 static var _last_blast_usec := 0
 
 
 func _ready() -> void:
+	set_process(false)
 	_rebuild()
 
 
@@ -99,6 +107,9 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	if _rubble_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_rubble_task)
+		_rubble_task = -1
 	if not Engine.is_editor_hint():
 		var srv := _server()
 		if srv:
@@ -129,6 +140,7 @@ func _clear_built() -> void:
 			c.queue_free()
 	_intact_mis.clear()
 	_rubble = null
+	_rubble_mi = null
 	_rubble_items.clear()
 	_shapes.clear()
 	_bodies.clear()
@@ -388,11 +400,16 @@ func clear_rubble() -> void:
 	if _rubble and is_instance_valid(_rubble):
 		_rubble.queue_free()
 	_rubble = null
+	_rubble_mi = null
 	_rubble_items.clear()
+	_rubble_dirty = false
+	_drop_queue.clear()
 
 
 ## Keeps a piece as solid rubble at `xf` (world space, may include scale). Used by "Fall and stay".
-func add_rubble(mesh: Mesh, shape: Shape3D, xf: Transform3D) -> void:
+## Collision is added at once. The look is merged into one mesh per material on a worker thread
+## shortly after (so 200 rubble pieces cost one or two draw calls); until then the piece is drawn alone.
+func add_rubble(mesh: Mesh, shape: Shape3D, xf: Transform3D, piece := -1) -> void:
 	if rubble_max <= 0 or not is_inside_tree() or mesh == null:
 		return
 	if _rubble == null or not is_instance_valid(_rubble):
@@ -403,23 +420,151 @@ func add_rubble(mesh: Mesh, shape: Shape3D, xf: Transform3D) -> void:
 		_rubble.collision_mask = 0
 		_add_internal(_rubble)
 		_rubble.global_transform = Transform3D.IDENTITY
+		_rubble_mi = MeshInstance3D.new()
+		_rubble_mi.name = "Merged"
+		_rubble.add_child(_rubble_mi)
 		_rubble_items.clear()
 	while _rubble_items.size() >= rubble_max:
-		for n in _rubble_items.pop_front():
-			if is_instance_valid(n):
-				n.queue_free()
+		var old: Dictionary = _rubble_items.pop_front()
+		for k in ["mi", "cs"]:
+			if old.get(k) and is_instance_valid(old[k]):
+				old[k].queue_free()
+		_rubble_dirty = true
+	if piece < 0:
+		piece = data.piece_meshes.find(mesh) if data else -1
+	var item := {"id": _rubble_next_id, "piece": piece, "xf": xf}
+	_rubble_next_id += 1
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.transform = xf
 	_rubble.add_child(mi)
-	var item := [mi]
+	item["mi"] = mi
 	if shape:
 		var cs := CollisionShape3D.new()
 		cs.shape = shape
 		cs.transform = xf
 		_rubble.add_child(cs)
-		item.append(cs)
+		item["cs"] = cs
 	_rubble_items.append(item)
+	if piece >= 0 and piece < data.piece_surfaces.size():
+		_rubble_dirty = true
+		_rubble_merge_at = Time.get_ticks_msec() + 400
+		set_process(true)
+
+
+func _process(_delta: float) -> void:
+	if not _drop_queue.is_empty():
+		_drop_some()
+	if _rubble_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_rubble_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_rubble_task)
+		_rubble_task = -1
+		_apply_rubble_merge()
+	if _rubble_dirty and Time.get_ticks_msec() >= _rubble_merge_at:
+		_start_rubble_merge()
+	if _rubble_task < 0 and not _rubble_dirty and _drop_queue.is_empty():
+		set_process(false)
+
+
+func _start_rubble_merge() -> void:
+	_rubble_dirty = false
+	if data == null or _rubble == null or not is_instance_valid(_rubble):
+		return
+	var list: Array = []
+	for it: Dictionary in _rubble_items:
+		if it.piece >= 0 and it.piece < data.piece_surfaces.size():
+			list.append([it.id, data.piece_surfaces[it.piece], it.xf])
+	var job := {"list": list, "out": {}, "ids": {}}
+	_rubble_job = job
+	_rubble_task = WorkerThreadPool.add_task(_merge_rubble.bind(job), false, "Destructible rubble merge")
+
+
+## Worker thread: one set of arrays per material slot, every piece moved to where it lies.
+static func _merge_rubble(job: Dictionary) -> void:
+	var out: Dictionary = job.out
+	for e in job.list:
+		job.ids[e[0]] = true
+		var xf: Transform3D = e[2]
+		var nb := xf.basis.inverse().transposed()
+		for sv in e[1]:
+			var slot: int = sv[0]
+			var a: Array = sv[1]
+			var src_v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			if not out.has(slot):
+				out[slot] = {"v": PackedVector3Array(), "n": PackedVector3Array(), "t": PackedFloat32Array(), "uv": PackedVector2Array(), "c": PackedColorArray(), "i": PackedInt32Array(), "has_c": a[Mesh.ARRAY_COLOR] != null}
+			var o: Dictionary = out[slot]
+			var base: int = (o.v as PackedVector3Array).size()
+			var nv := src_v.size()
+			var v: PackedVector3Array = o.v
+			var n: PackedVector3Array = o.n
+			var t: PackedFloat32Array = o.t
+			var uv: PackedVector2Array = o.uv
+			# Let go of the dictionary's copy so appends don't copy the whole array each time.
+			o.v = PackedVector3Array()
+			o.n = PackedVector3Array()
+			o.t = PackedFloat32Array()
+			o.uv = PackedVector2Array()
+			var src_n: PackedVector3Array = a[Mesh.ARRAY_NORMAL] if a[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+			var src_t: PackedFloat32Array = a[Mesh.ARRAY_TANGENT] if a[Mesh.ARRAY_TANGENT] != null else PackedFloat32Array()
+			var src_uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV] if a[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
+			for k in nv:
+				v.append(xf * src_v[k])
+				n.append((nb * src_n[k]).normalized() if k < src_n.size() else Vector3.UP)
+				if k * 4 + 3 < src_t.size():
+					var tv := (xf.basis * Vector3(src_t[k * 4], src_t[k * 4 + 1], src_t[k * 4 + 2])).normalized()
+					t.append_array([tv.x, tv.y, tv.z, src_t[k * 4 + 3]])
+				else:
+					t.append_array([1.0, 0.0, 0.0, 1.0])
+				uv.append(src_uv[k] if k < src_uv.size() else Vector2.ZERO)
+			if o.has_c:
+				var cc: PackedColorArray = o.c
+				o.c = PackedColorArray()
+				var src_c: PackedColorArray = a[Mesh.ARRAY_COLOR] if a[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+				for k in nv:
+					cc.append(src_c[k] if k < src_c.size() else Color.WHITE)
+				o.c = cc
+			var idx: PackedInt32Array = o.i
+			o.i = PackedInt32Array()
+			if a[Mesh.ARRAY_INDEX] != null:
+				for q in (a[Mesh.ARRAY_INDEX] as PackedInt32Array):
+					idx.append(base + q)
+			else:
+				for k in nv:
+					idx.append(base + k)
+			o.v = v
+			o.n = n
+			o.t = t
+			o.uv = uv
+			o.i = idx
+
+
+func _apply_rubble_merge() -> void:
+	var job := _rubble_job
+	_rubble_job = {}
+	if job.is_empty() or _rubble == null or not is_instance_valid(_rubble) or not is_instance_valid(_rubble_mi):
+		return
+	var am := ArrayMesh.new()
+	for slot in job.out:
+		var o: Dictionary = job.out[slot]
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = o.v
+		arr[Mesh.ARRAY_NORMAL] = o.n
+		arr[Mesh.ARRAY_TANGENT] = o.t
+		arr[Mesh.ARRAY_TEX_UV] = o.uv
+		if o.has_c:
+			arr[Mesh.ARRAY_COLOR] = o.c
+		arr[Mesh.ARRAY_INDEX] = o.i
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		if slot < data.piece_materials.size():
+			am.surface_set_material(am.get_surface_count() - 1, data.piece_materials[slot])
+	_rubble_mi.mesh = am
+	# The merged mesh now draws these pieces: drop their single-piece instances.
+	for it: Dictionary in _rubble_items:
+		if job.ids.has(it.id) and it.get("mi") and is_instance_valid(it.mi):
+			it.mi.queue_free()
+			it.erase("mi")
 
 
 func get_rubble_count() -> int:
@@ -427,15 +572,28 @@ func get_rubble_count() -> int:
 
 
 ## Pieces that didn't get a falling body drop straight down onto whatever is under them.
+## Queued and done a few per frame, so a big collapse never makes one slow frame.
 func _drop_rubble(pieces: PackedInt32Array) -> void:
+	_drop_queue.append_array(pieces)
+	if _drop_queue.size() > rubble_max:
+		_drop_queue = _drop_queue.slice(_drop_queue.size() - rubble_max)
+	set_process(true)
+
+
+const DROPS_PER_FRAME := 8
+
+
+func _drop_some() -> void:
 	if not is_inside_tree() or data == null:
+		_drop_queue.clear()
 		return
+	var pieces := _drop_queue.slice(0, DROPS_PER_FRAME)
+	_drop_queue = _drop_queue.slice(pieces.size())
 	var space := get_world_3d().direct_space_state
 	var exclude: Array[RID] = []
 	if get_parent() is CollisionObject3D:
 		exclude.append((get_parent() as CollisionObject3D).get_rid())
-	var start := maxi(0, pieces.size() - rubble_max)
-	for k in range(start, pieces.size()):
+	for k in pieces.size():
 		var i := pieces[k]
 		var xf := global_transform * Transform3D(Basis(), data.piece_centers[i])
 		var lowest := INF
@@ -447,7 +605,7 @@ func _drop_rubble(pieces: PackedInt32Array) -> void:
 		var hit := space.intersect_ray(q)
 		if hit:
 			xf.origin.y = (hit.position as Vector3).y - lowest  # bottom resting on what it hit
-		add_rubble(data.piece_meshes[i], data.piece_shapes[i], xf)
+		add_rubble(data.piece_meshes[i], data.piece_shapes[i], xf, i)
 
 
 func is_piece_alive(id: String) -> bool:

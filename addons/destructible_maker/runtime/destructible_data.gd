@@ -6,7 +6,7 @@ extends Resource
 
 enum Preset { STATIC, RIGID, CHARACTER_PART }
 
-@export var format_version := 2
+@export var format_version := 3
 ## Name of the node or file the pieces were baked from. Piece ids start with it.
 @export var source_name := ""
 ## Path of the source mesh, used for re-baking.
@@ -33,6 +33,11 @@ enum Preset { STATIC, RIGID, CHARACTER_PART }
 ## Collision of a standing piece, centred on the piece centre: its own triangles (exact, no invisible walls).
 ## Empty when baked with convex-hull collision (piece_shapes are used then).
 @export var piece_static_shapes: Array[Shape3D] = []
+## Each piece's mesh data ([[material slot, mesh arrays], ...]), kept so rubble ("Fall and stay") can be
+## merged into one mesh on a worker thread, without reading meshes back from the GPU.
+@export var piece_surfaces: Array = []
+## The materials piece_surfaces' slots refer to.
+@export var piece_materials: Array[Material] = []
 ## Small mesh per piece, centred on the piece centre, used for debris.
 @export var piece_meshes: Array[Mesh] = []
 

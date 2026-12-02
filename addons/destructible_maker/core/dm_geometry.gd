@@ -970,8 +970,35 @@ static func edge_report(ts: TriSet) -> Array:
 	return [boundary, nonman]
 
 
+## Fills the small holes of open parts (a head open at the neck, a bottle without a base) so they
+## break as solids with inside faces instead of hollow shells. A hole is filled when its fan is
+## smaller than max_frac of its part's surface, so flat sheets, cards and leaves are left open.
+## The fill faces are tagged -2: hidden while intact, drawn with the inside material once broken.
+static func close_small_holes(ts: TriSet, uv_scale: float, max_frac := 0.25) -> int:
+	var filled := 0
+	var comps := components(ts)
+	for c in comps:
+		if c.size() < 4:
+			continue
+		var sub := subset(ts, c)
+		var area := 0.0
+		for t in sub.tri_count():
+			area += (sub.pos[t * 3 + 1] - sub.pos[t * 3]).cross(sub.pos[t * 3 + 2] - sub.pos[t * 3]).length() * 0.5
+		if area <= 0.0:
+			continue
+		var before := sub.tri_count()
+		var n := close_boundaries(sub, uv_scale, area * max_frac)
+		if n == 0:
+			continue
+		filled += n
+		for t in range(before, sub.tri_count()):
+			ts.append_from(sub, t)
+	return filled
+
+
 ## Closes open boundaries of a triangle set with fan caps (used for character parts).
-static func close_boundaries(ts: TriSet, uv_scale: float) -> int:
+## With max_area >= 0, only holes whose fan area is at most max_area are closed.
+static func close_boundaries(ts: TriSet, uv_scale: float, max_area := -1.0) -> int:
 	var counts := {}
 	var directed := {}
 	var key_pos := {}
@@ -1017,8 +1044,13 @@ static func close_boundaries(ts: TriSet, uv_scale: float) -> int:
 			c += p
 		c /= loop.size()
 		var avg_n := Vector3.ZERO
+		var fan_area := 0.0
 		for i in loop.size():
-			avg_n += (loop[i] - c).cross(loop[(i + 1) % loop.size()] - c)
+			var cr: Vector3 = (loop[i] - c).cross(loop[(i + 1) % loop.size()] - c)
+			avg_n += cr
+			fan_area += cr.length() * 0.5
+		if max_area >= 0.0 and fan_area > max_area:
+			continue
 		# Godot front faces are clockwise: face normal = (c-a)x(b-a).
 		var nrm := -avg_n.normalized() if avg_n.length() > 1e-12 else Vector3.UP
 		var bas := plane_basis(nrm)

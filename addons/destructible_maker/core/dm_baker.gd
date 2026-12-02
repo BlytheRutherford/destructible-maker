@@ -28,6 +28,8 @@ const DEFAULTS := {
 	"pattern": 0,
 	"impact_point": null,
 	"interior_material": null,
+	## Colour of the broken insides when no inside material is set. Alpha 0 = match the outside.
+	"interior_color": Color(0, 0, 0, 0),
 	"interior_uv_scale": 0.5,
 	"preset": 0,
 	"foundation_side": FoundationSide.BOTTOM,
@@ -118,6 +120,7 @@ func setup_from_meshes(entries: Array, p_settings := {}) -> void:
 			source.append_from(part, t)
 	if materials.size() >= MAX_MATERIALS:
 		warnings_setup.append(WARN_MATERIALS)
+	prepare_colours()
 
 
 func cancel() -> void:
@@ -185,6 +188,8 @@ func run() -> bool:
 	if source.tri_count() == 0:
 		error = "This mesh has no triangles to break."
 		return false
+	# Open models (a head open at the neck, a mug without a base) would break as hollow shells.
+	var holes_filled := DMGeometry.close_small_holes(source, settings.interior_uv_scale)
 	var info := analyze(source, count)
 	warnings.append_array(warnings_setup)
 	if simplified_from > 0:
@@ -249,6 +254,9 @@ func run() -> bool:
 	_fill_graph(data, pieces, cells, bounds, merge_eps)
 	if cancelled:
 		return false
+	if _inside_mode() == 0:
+		_set_progress(0.84, "Colouring the insides")
+		_colour_interiors(pieces)
 	_set_progress(0.85, "Building meshes")
 	_build_meshes(data, pieces)
 	if cancelled:
@@ -278,6 +286,7 @@ func run() -> bool:
 		"ms": Time.get_ticks_msec() - t0,
 		"stage_ms": stage_ms,
 		"components": _comps.size(),
+		"holes_filled": holes_filled,
 	}
 	_set_progress(1.0, "Done")
 	return true
@@ -389,6 +398,320 @@ func _source_near(ab: AABB) -> DMGeometry.TriSet:
 						continue
 					out.append_from(source, t)
 	return out
+
+
+
+# ---------------------------------------------------------------------------
+# Inside colour: with no inside material set, each cut face takes the colour of the outside
+# surface next to it, so a red mug breaks red inside and a textured helmet keeps its colours.
+# ---------------------------------------------------------------------------
+
+## Per material slot: {albedo: Color (linear), img: Image or null, scale, offset, vcol, vcol_srgb}.
+var _colour_src: Array = []
+const COLOUR_TEX_SIZE := 16   # textures are shrunk first: the average colour of an area, not a pixel
+
+
+## The inside version of an outside colour (both linear): a little darker and less saturated, so the
+## cracks still read without looking like a different material.
+static func inside_tint(c: Color) -> Color:
+	var s := c.linear_to_srgb()
+	var t := Color.from_hsv(s.h, s.s * 0.9, clampf(s.v * 0.85, 0.08, 0.92))
+	return t.srgb_to_linear()
+
+
+## 0 = insides match the outside, 1 = one chosen colour, 2 = the user's inside material.
+func _inside_mode() -> int:
+	if settings.get("interior_material") != null:
+		return 2
+	var c = settings.get("interior_color")
+	return 1 if c is Color and (c as Color).a > 0.0 else 0
+
+
+## Reads the colours of the source materials. Call on the main thread (it reads textures).
+func prepare_colours() -> void:
+	_colour_src.clear()
+	for m in materials:
+		_colour_src.append(_colour_source(m))
+
+
+static func _colour_source(m: Material) -> Dictionary:
+	var d := {"albedo": Color.WHITE, "img": null, "scale": Vector2.ONE, "offset": Vector2.ZERO, "vcol": false, "vcol_srgb": false}
+	var tex: Texture2D = null
+	if m is BaseMaterial3D:
+		var b := m as BaseMaterial3D
+		d.albedo = b.albedo_color.srgb_to_linear()
+		tex = b.albedo_texture
+		d.scale = Vector2(b.uv1_scale.x, b.uv1_scale.y)
+		d.offset = Vector2(b.uv1_offset.x, b.uv1_offset.y)
+		d.vcol = b.vertex_color_use_as_albedo
+		d.vcol_srgb = b.vertex_color_is_srgb
+	elif m is ShaderMaterial:
+		var sm := m as ShaderMaterial
+		for nm in ["albedo", "albedo_color", "base_color", "color"]:
+			var v = sm.get_shader_parameter(nm)
+			if v is Color:
+				d.albedo = (v as Color).srgb_to_linear()
+				break
+		for nm in ["texture_albedo", "albedo_texture", "base_texture", "texture_base_color", "main_texture"]:
+			var v = sm.get_shader_parameter(nm)
+			if v is Texture2D:
+				tex = v
+				break
+	elif m == null:
+		d.albedo = Color(0.8, 0.8, 0.8)
+	if tex != null:
+		var img := tex.get_image()
+		if img != null and not img.is_empty():
+			img = img.duplicate()
+			if img.is_compressed():
+				img.decompress()
+			if not img.is_compressed():
+				img.convert(Image.FORMAT_RGBA8)
+				img.resize(mini(COLOUR_TEX_SIZE, img.get_width()), mini(COLOUR_TEX_SIZE, img.get_height()), Image.INTERPOLATE_BILINEAR)
+				d.img = img
+	return d
+
+
+func _colour_interiors(pieces: Array) -> void:
+	if _colour_src.size() != materials.size():
+		prepare_colours()
+	var cache := {}
+	var q := maxf(_grid_cell.length() * 1e-4, 1e-6)
+	_build_colour_grid()
+	# A corner this close to a triangle is on it (within a few % of a typical triangle): stop looking.
+	var on_eps2 := maxf(q, _cg_h * 0.05) ** 2
+	_vol = PackedColorArray()
+	for p in pieces:
+		var ts: DMGeometry.TriSet = p.ts
+		for t in ts.tri_count():
+			if ts.mat[t] >= 0:
+				continue
+			for k in 3:
+				var vi := t * 3 + k
+				var pt := ts.pos[vi]
+				var key := Vector3i(roundi(pt.x / q), roundi(pt.y / q), roundi(pt.z / q))
+				var c: Color
+				if cache.has(key):
+					c = cache[key]
+				else:
+					c = _surface_colour_fine(pt, on_eps2)
+					cache[key] = c
+				ts.col[vi] = c
+
+
+# A finer, sparse grid of the outside triangles (about two per cell) for the colour lookups.
+var _cg := {}
+var _cg_h := 1.0
+var _cg_big := PackedInt32Array()
+var _cg_bigmask := PackedByteArray()
+
+
+func _build_colour_grid() -> void:
+	_cg.clear()
+	_cg_big = PackedInt32Array()
+	_cg_bigmask = PackedByteArray()
+	_cg_bigmask.resize(source.tri_count())
+	# Cell size from the median triangle (a few huge triangles must not make the cells huge).
+	var sizes := PackedFloat32Array()
+	for t in source.tri_count():
+		if source.mat[t] < 0:
+			continue
+		sizes.append((source.pos[t * 3 + 1] - source.pos[t * 3]).cross(source.pos[t * 3 + 2] - source.pos[t * 3]).length() * 0.5)
+	if sizes.is_empty():
+		return
+	sizes.sort()
+	_cg_h = maxf(sqrt(sizes[sizes.size() / 2]) * 2.0, 1e-5)
+	for t in source.tri_count():
+		if source.mat[t] < 0:
+			continue
+		var c0 := Vector3i((_tri_lo[t] / _cg_h).floor())
+		var c1 := Vector3i((_tri_hi[t] / _cg_h).floor())
+		var sz := c1 - c0 + Vector3i.ONE
+		if sz.x * sz.y * sz.z > 256:
+			_cg_big.append(t)
+			_cg_bigmask[t] = 1
+			continue
+		for z in range(c0.z, c1.z + 1):
+			for y in range(c0.y, c1.y + 1):
+				for x in range(c0.x, c1.x + 1):
+					var k := Vector3i(x, y, z)
+					if _cg.has(k):
+						var arr: PackedInt32Array = _cg[k]
+						arr.append(t)
+						_cg[k] = arr
+					else:
+						_cg[k] = PackedInt32Array([t])
+
+
+func _surface_colour_fine(p: Vector3, on_eps2: float) -> Color:
+	var best := -1
+	var best_d := INF
+	var best_bc := Vector3.ZERO
+	# Big triangles (spanning many fine cells) are looked up in the coarse grid cell instead.
+	var gc := _grid_coord(p)
+	var coarse: PackedInt32Array = _grid[(gc.z * _grid_res.y + gc.y) * _grid_res.x + gc.x]
+	if coarse.is_empty():
+		return _volume_colour(p)   # no surface anywhere near: deep inside
+	for t in coarse:
+		if _cg_bigmask[t] == 0:
+			continue
+		var bc := _closest_bary(p, source.pos[t * 3], source.pos[t * 3 + 1], source.pos[t * 3 + 2])
+		var dd := p.distance_squared_to(source.pos[t * 3] * bc.x + source.pos[t * 3 + 1] * bc.y + source.pos[t * 3 + 2] * bc.z)
+		if dd < best_d:
+			best_d = dd
+			best = t
+			best_bc = bc
+	var f := p / _cg_h
+	var c0 := Vector3i(f.floor())
+	var fr := f - f.floor()
+	var wall := minf(minf(minf(fr.x, fr.y), fr.z), minf(minf(1.0 - fr.x, 1.0 - fr.y), 1.0 - fr.z)) * _cg_h
+	_stamp_id += 1
+	for ring in 2:
+		if best_d <= on_eps2:
+			break
+		for z in range(c0.z - ring, c0.z + ring + 1):
+			for y in range(c0.y - ring, c0.y + ring + 1):
+				for x in range(c0.x - ring, c0.x + ring + 1):
+					if maxi(absi(x - c0.x), maxi(absi(y - c0.y), absi(z - c0.z))) != ring:
+						continue
+					var cell = _cg.get(Vector3i(x, y, z))
+					if cell == null:
+						continue
+					for t in cell:
+						if _stamp[t] == _stamp_id:
+							continue
+						_stamp[t] = _stamp_id
+						var bc := _closest_bary(p, source.pos[t * 3], source.pos[t * 3 + 1], source.pos[t * 3 + 2])
+						var dd := p.distance_squared_to(source.pos[t * 3] * bc.x + source.pos[t * 3 + 1] * bc.y + source.pos[t * 3 + 2] * bc.z)
+						if dd < best_d:
+							best_d = dd
+							best = t
+							best_bc = bc
+		if best >= 0:
+			var reach := float(ring) * _cg_h + wall
+			if best_d <= reach * reach:
+				return _colour_at(best, best_bc)
+	if best >= 0 and best_d <= on_eps2:
+		return _colour_at(best, best_bc)
+	# Deep inside (a corner where cut faces meet): the colour of the nearest outside, from a coarse volume.
+	return _volume_colour(p)
+
+
+# Coarse colour volume on the triangle grid: cells the surface passes through hold its mean colour,
+# every other cell takes the colour of the nearest such cell (breadth-first fill).
+var _vol := PackedColorArray()
+
+
+func _volume_colour(p: Vector3) -> Color:
+	if _vol.is_empty():
+		_build_colour_volume()
+	var c := _grid_coord(p)
+	return _vol[(c.z * _grid_res.y + c.y) * _grid_res.x + c.x]
+
+
+func _build_colour_volume() -> void:
+	var n := _grid_res.x * _grid_res.y * _grid_res.z
+	_vol.resize(n)
+	var sum: Array[Vector4] = []
+	sum.resize(n)
+	sum.fill(Vector4.ZERO)
+	var third := Vector3.ONE / 3.0
+	for t in source.tri_count():
+		if source.mat[t] < 0:
+			continue
+		var a := source.pos[t * 3]
+		var b := source.pos[t * 3 + 1]
+		var cc := source.pos[t * 3 + 2]
+		var w := (b - a).cross(cc - a).length() + 1e-12
+		var col := _colour_at(t, third)
+		var g := _grid_coord((a + b + cc) / 3.0)
+		var i := (g.z * _grid_res.y + g.y) * _grid_res.x + g.x
+		sum[i] += Vector4(col.r * w, col.g * w, col.b * w, w)
+	var done := PackedByteArray()
+	done.resize(n)
+	var queue := PackedInt32Array()
+	for i in n:
+		if sum[i].w > 0.0:
+			var s4: Vector4 = sum[i] / sum[i].w
+			_vol[i] = Color(s4.x, s4.y, s4.z, 1.0)
+			done[i] = 1
+			queue.append(i)
+	if queue.is_empty():
+		_vol.fill(Color(0.42, 0.38, 0.34).srgb_to_linear())
+		return
+	var sx := _grid_res.x
+	var sxy := _grid_res.x * _grid_res.y
+	var head := 0
+	while head < queue.size():
+		var i := queue[head]
+		head += 1
+		var x := i % sx
+		var y := (i / sx) % _grid_res.y
+		var z := i / sxy
+		for nb in [[x > 0, i - 1], [x < sx - 1, i + 1], [y > 0, i - sx], [y < _grid_res.y - 1, i + sx], [z > 0, i - sxy], [z < _grid_res.z - 1, i + sxy]]:
+			if nb[0] and done[nb[1]] == 0:
+				done[nb[1]] = 1
+				_vol[nb[1]] = _vol[i]
+				queue.append(nb[1])
+
+
+## Colour (linear, shaded) of source triangle `best` at barycentric `best_bc`.
+func _colour_at(best: int, best_bc: Vector3) -> Color:
+	var slot := source.mat[best]
+	var d: Dictionary = _colour_src[slot] if slot < _colour_src.size() else {"albedo": Color.WHITE, "img": null, "vcol": false}
+	var col: Color = d.albedo
+	var img: Image = d.img
+	if img != null:
+		var uv: Vector2 = source.uv[best * 3] * best_bc.x + source.uv[best * 3 + 1] * best_bc.y + source.uv[best * 3 + 2] * best_bc.z
+		uv = uv * d.scale + d.offset
+		var w := img.get_width()
+		var h := img.get_height()
+		var px := clampi(int(fposmod(uv.x, 1.0) * w), 0, w - 1)
+		var py := clampi(int(fposmod(uv.y, 1.0) * h), 0, h - 1)
+		col *= img.get_pixel(px, py).srgb_to_linear()
+	if d.vcol:
+		var vc: Color = source.col[best * 3] * best_bc.x + source.col[best * 3 + 1] * best_bc.y + source.col[best * 3 + 2] * best_bc.z
+		col *= vc.srgb_to_linear() if d.vcol_srgb else vc
+	return inside_tint(Color(col.r, col.g, col.b, 1.0))
+
+
+## Barycentric coordinates of the point of triangle abc closest to p (Ericson, Real-Time Collision Detection).
+static func _closest_bary(p: Vector3, a: Vector3, b: Vector3, c: Vector3) -> Vector3:
+	var ab := b - a
+	var ac := c - a
+	var ap := p - a
+	var d1 := ab.dot(ap)
+	var d2 := ac.dot(ap)
+	if d1 <= 0.0 and d2 <= 0.0:
+		return Vector3(1, 0, 0)
+	var bp := p - b
+	var d3 := ab.dot(bp)
+	var d4 := ac.dot(bp)
+	if d3 >= 0.0 and d4 <= d3:
+		return Vector3(0, 1, 0)
+	var vc := d1 * d4 - d3 * d2
+	if vc <= 0.0 and d1 >= 0.0 and d3 <= 0.0:
+		var v := d1 / (d1 - d3)
+		return Vector3(1.0 - v, v, 0)
+	var cp := p - c
+	var d5 := ab.dot(cp)
+	var d6 := ac.dot(cp)
+	if d6 >= 0.0 and d5 <= d6:
+		return Vector3(0, 0, 1)
+	var vb := d5 * d2 - d1 * d6
+	if vb <= 0.0 and d2 >= 0.0 and d6 <= 0.0:
+		var w := d2 / (d2 - d6)
+		return Vector3(1.0 - w, 0, w)
+	var va := d3 * d6 - d5 * d4
+	if va <= 0.0 and (d4 - d3) >= 0.0 and (d5 - d6) >= 0.0:
+		var w2 := (d4 - d3) / ((d4 - d3) + (d5 - d6))
+		return Vector3(0, 1.0 - w2, w2)
+	var den := va + vb + vc
+	if absf(den) < 1e-20:
+		return Vector3(1, 0, 0)
+	var vv := vb / den
+	var ww := vc / den
+	return Vector3(1.0 - vv - ww, vv, ww)
 
 
 func _prepare_components(bounds: AABB) -> void:
@@ -759,15 +1082,19 @@ func _build_meshes(data: DestructibleData, pieces: Array) -> void:
 	var slot_count := materials.size() + 1
 	var interior_slot := materials.size()
 	var interior: Material = settings.interior_material
-	if interior == null:
-		interior = DMMaterials.default_interior()
+	var blended := _inside_mode() == 0
+	if blended:
+		interior = DMMaterials.blended_interior()
+	elif interior == null:
+		interior = DMMaterials.coloured_interior(settings.interior_color)
 	var plain_mats: Array = materials.duplicate()
 	plain_mats.append(interior)
-	var has_color := false
-	for c in source.col:
-		if c != Color.WHITE:
-			has_color = true
-			break
+	var has_color := blended
+	if not has_color:
+		for c in source.col:
+			if c != Color.WHITE:
+				has_color = true
+				break
 	var shader_cache := {}
 	var mask_mats: Array = []
 	for m in plain_mats:
@@ -806,6 +1133,7 @@ func _build_meshes(data: DestructibleData, pieces: Array) -> void:
 		return
 	# Debris mesh and convex shape per piece.
 	var pm: Array[Mesh] = []
+	var surf: Array = []   # per piece: [[material slot, mesh arrays], ...] (for merging rubble in game)
 	var shapes: Array[Shape3D] = []
 	var static_shapes: Array[Shape3D] = []
 	var exact := int(settings.collision) == 0
@@ -813,6 +1141,7 @@ func _build_meshes(data: DestructibleData, pieces: Array) -> void:
 		var ts: DMGeometry.TriSet = pieces[i].ts
 		var c := data.piece_centers[i]
 		var mesh := ArrayMesh.new()
+		var psurf: Array = []
 		for slot in slot_count:
 			var st := SurfaceTool.new()
 			st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -833,9 +1162,12 @@ func _build_meshes(data: DestructibleData, pieces: Array) -> void:
 				continue
 			st.index()
 			st.generate_tangents()
-			st.commit(mesh)
+			var arrs := st.commit_to_arrays()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrs)
 			mesh.surface_set_material(mesh.get_surface_count() - 1, plain_mats[slot])
+			psurf.append([slot, arrs])
 		pm.append(mesh)
+		surf.append(psurf)
 		var shape: Shape3D = _debris_hull(ts.pos, c)
 		if shape == null or (shape is ConvexPolygonShape3D and (shape as ConvexPolygonShape3D).points.size() < 4):
 			var bx := BoxShape3D.new()
@@ -859,6 +1191,8 @@ func _build_meshes(data: DestructibleData, pieces: Array) -> void:
 		if cancelled:
 			return
 	data.piece_meshes = pm
+	data.piece_surfaces = surf
+	data.piece_materials.assign(plain_mats)
 	data.piece_shapes = shapes
 	data.piece_static_shapes = static_shapes
 	# Intact surface per section (outer faces only, original materials).
@@ -1019,6 +1353,7 @@ func setup_from_skinned(mi: MeshInstance3D, skeleton: Skeleton3D, bone: int, p_s
 		return "No triangles are mostly weighted to this bone."
 	source = source.transformed(to_bone)
 	DMGeometry.close_boundaries(source, settings.interior_uv_scale)
+	prepare_colours()
 	settings.bone_name = skeleton.get_bone_name(bone)
 	settings.preset = DestructibleData.Preset.CHARACTER_PART
 	settings.foundation_side = FoundationSide.NONE

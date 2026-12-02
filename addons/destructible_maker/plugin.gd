@@ -22,6 +22,7 @@ var _vp_menu: PopupMenu
 var _vp_target: Node
 var _vp_icon: Texture2D
 var _vp_part_icon: Texture2D
+var vp_menu_opens := 0  # how many times the 3D-view menu was shown (tests)
 
 
 func _enable_plugin() -> void:
@@ -108,7 +109,8 @@ func open_for_node(n: Node, part: bool) -> void:
 	panel.set_source(Ops.source_from_node(n, part))
 	_focus_panel()
 	var kind: int = panel.src.get("kind", Ops.Kind.NONE)
-	if not part and kind == Ops.Kind.MESH:
+	# Already destructible: Make Destructible bakes it again with the dock's settings.
+	if not part and (kind == Ops.Kind.MESH or kind == Ops.Kind.REBAKE):
 		panel.auto_bake()
 
 
@@ -184,12 +186,14 @@ func _viewport_click(vp: int, pos: Vector2) -> void:
 	sel.clear()
 	sel.add_node(target)
 	_vp_menu.clear()
-	_vp_menu.add_icon_item(_vp_icon, "Make Destructible: %s" % target.name, 0)
+	var again := target is Destructible3D or Ops.find_destructible(target) != null
+	_vp_menu.add_icon_item(_vp_icon, ("Re-bake: %s" if again else "Make Destructible: %s") % target.name, 0)
 	var skinned := hit is MeshInstance3D and Ops.is_skinned(hit)
 	if skinned or target is Skeleton3D or Ops.find_destructible_part(target) != null:
 		_vp_menu.add_icon_item(_vp_part_icon, "Make Destructible Part", 1)
 	_vp_menu.reset_size()
 	_vp_menu.popup_on_parent(Rect2i(Vector2i(pos), Vector2i.ZERO))
+	vp_menu_opens += 1
 
 
 func _on_vp_menu(id: int) -> void:
@@ -295,14 +299,21 @@ func _on_selection_changed() -> void:
 	if panel == null or panel.is_baking():
 		return
 	var nodes := EditorInterface.get_selection().get_selected_nodes()
+	if nodes.is_empty():
+		panel.hide_preview()
+		return
 	if nodes.size() != 1:
 		return
 	var n: Node = nodes[0]
 	var part := Ops.find_destructible_part(n) != null or n is Skeleton3D or n is BoneAttachment3D
 	if part or n is Destructible3D or Ops.find_destructible(n) != null or Ops.has_meshes(n):
 		if panel.src.get("node") == n:
+			panel.show_preview()
 			return
 		panel.set_source(Ops.source_from_node(n, part))
+	else:
+		# Something that can't break (a light, a camera): the cracks of the last model would only confuse.
+		panel.hide_preview()
 
 
 # Impact-point picking: click on the mesh in the 3D view.

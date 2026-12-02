@@ -31,6 +31,7 @@ uniform float specular : hint_range(0.0, 1.0) = 0.5;
 uniform sampler2D texture_metallic : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform vec4 emission : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emission_energy = 1.0;
+uniform bool emission_multiply = false;
 uniform sampler2D texture_emission : source_color, hint_default_black, filter_linear_mipmap, repeat_enable;
 uniform vec3 uv1_scale = vec3(1.0);
 uniform vec3 uv1_offset = vec3(0.0);
@@ -59,7 +60,8 @@ void fragment() {
 		AO_LIGHT_AFFECT = ao_light_affect;
 	}
 	SPECULAR = specular;
-	EMISSION = (emission.rgb + texture(texture_emission, UV).rgb) * emission_energy;
+	vec3 dm_etex = texture(texture_emission, UV).rgb;
+	EMISSION = (emission_multiply ? emission.rgb * dm_etex : emission.rgb + dm_etex) * emission_energy;
 {EXTRA_FRAGMENT}}
 """
 
@@ -98,6 +100,54 @@ static func default_interior() -> StandardMaterial3D:
 	m.roughness = 1.0
 	m.resource_name = "Interior"
 	return m
+
+
+## The inside material used when none is set: coloured per vertex from the outside surface next to
+## each cut face (see DMBaker._colour_interiors), with a light grain so cut faces aren't flat.
+static func blended_interior() -> StandardMaterial3D:
+	var m := coloured_interior(Color.WHITE)
+	m.vertex_color_use_as_albedo = true
+	m.resource_name = "Interior (matches outside)"
+	return m
+
+
+## A plain inside material of one colour, with the same light grain.
+static func coloured_interior(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(c.r, c.g, c.b, 1.0)
+	m.albedo_texture = grain_texture()
+	m.roughness = 1.0
+	m.resource_name = "Interior (colour)"
+	return m
+
+
+static var _grain: ImageTexture
+
+
+## A small, tiling, light-grey grain (the same every bake).
+static func grain_texture() -> ImageTexture:
+	if _grain != null:
+		return _grain
+	var n := 64
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var base := PackedFloat32Array()
+	base.resize(n * n)
+	for i in n * n:
+		base[i] = rng.randf()
+	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+	for y in n:
+		for x in n:
+			# Soften the noise a little (average with the wrapped neighbours) so it reads as grain, not static.
+			var v := 0.0
+			for d in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(0, -1)]:
+				v += base[((y + d.y + n) % n) * n + (x + d.x + n) % n]
+			v = 0.84 + 0.16 * (v / 5.0)
+			img.set_pixel(x, y, Color(v, v, v))
+	img.generate_mipmaps()
+	_grain = ImageTexture.create_from_image(img)
+	_grain.resource_name = "inside_grain"
+	return _grain
 
 
 static func _shader_for(cache: Dictionary, cull: String, normal_map: bool, alpha_mode: int) -> Shader:
@@ -185,6 +235,8 @@ static func make_mask_material(src: Material, cache: Dictionary) -> Material:
 		var et := b.get_texture(BaseMaterial3D.TEXTURE_EMISSION)
 		if et:
 			m.set_shader_parameter("texture_emission", et)
+			# glTF and most imports multiply the emission colour by the texture; adding them turns it white.
+			m.set_shader_parameter("emission_multiply", b.emission_operator == BaseMaterial3D.EMISSION_OP_MULTIPLY)
 	m.set_shader_parameter("uv1_scale", b.uv1_scale)
 	m.set_shader_parameter("uv1_offset", b.uv1_offset)
 	m.set_shader_parameter("use_vertex_color", b.vertex_color_use_as_albedo)
