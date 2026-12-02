@@ -8,6 +8,7 @@ Free (CC BY 4.0) by **Blythe Rutherford**. Use it in any project, including comm
 - Any model: `.glb`, `.gltf`, `.fbx`, `.obj`, `.blend`, `.dae`, scenes, CSG, or a model already in your scene. The format is detected by itself.
 - A blast costs about a millisecond: the pieces are baked once in the editor, so nothing is built mid-game.
 - Exact collision: doorways, windows and hollow parts stay open, before and after breaking.
+- Broken pieces fall and vanish, fall and stay as solid rubble, or vanish at once: your choice.
 - Floors fall when the walls under them go. Bullet damage with HP per piece. Character heads and limbs pop off.
 - Multiplayer-ready: the host decides what breaks, late joiners get the broken state.
 - Updates itself: the editor tells you when a new version is out and installs it in one click.

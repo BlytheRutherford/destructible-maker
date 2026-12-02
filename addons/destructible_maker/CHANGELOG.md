@@ -15,6 +15,9 @@ object's size. The dock shows the settings: change the piece size or anything el
 itself (untick **Bake automatically** to bake only on demand). The crack preview now stays on the model
 (it used to fill the model's whole bounding box, and briefly showed the previous object's lines).
 
+**Choose what broken pieces do.** New **Broken pieces** setting: *Fall, then vanish* (as before), *Fall
+and stay* (they land and stay as solid rubble you can walk on), or *Vanish at once*.
+
 **Any model, any format, found by itself.**
 - Right-click works on a model already in your scene (its root node), groups of meshes and CSG, not only
   on a single `MeshInstance3D`.

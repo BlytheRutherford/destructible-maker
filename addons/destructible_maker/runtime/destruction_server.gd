@@ -22,6 +22,8 @@ var _parts: Array = []
 var _pool: Array[RigidBody3D] = []
 var _pool_expire := PackedFloat64Array()
 var _pool_used_at := PackedFloat64Array()
+var _pool_owner: Array = []                # "Fall and stay": the Destructible3D that keeps it as rubble
+var _pool_still := PackedFloat32Array()    # seconds the chunk has been at rest
 var _fx: Array[Node] = []
 var _prewarm_queue: Array = []
 var _prewarmed := {}
@@ -111,6 +113,10 @@ func _build_pool() -> void:
 	_pool_expire.fill(-1.0)
 	_pool_used_at.resize(debris_pool_size)
 	_pool_used_at.fill(-1.0)
+	_pool_owner.resize(debris_pool_size)
+	_pool_owner.fill(null)
+	_pool_still.resize(debris_pool_size)
+	_pool_still.fill(0.0)
 
 
 func _acquire() -> int:
@@ -122,11 +128,14 @@ func _acquire() -> int:
 		if _pool_used_at[i] < oldest:
 			oldest = _pool_used_at[i]
 			best = i
+	if best >= 0:
+		_to_rubble(best)
 	return best
 
 
 ## Spawns one pooled debris chunk. Uses the piece's own mesh and convex shape.
-func spawn_debris(mesh: Mesh, shape: Shape3D, xform: Transform3D, lin_vel: Vector3, ang_vel: Vector3, life: float) -> RigidBody3D:
+## `keeper`: a Destructible3D that keeps the chunk as solid rubble once it comes to rest ("Fall and stay").
+func spawn_debris(mesh: Mesh, shape: Shape3D, xform: Transform3D, lin_vel: Vector3, ang_vel: Vector3, life: float, keeper: Node = null) -> RigidBody3D:
 	if _pool.is_empty():
 		return null
 	var i := _acquire()
@@ -147,7 +156,21 @@ func spawn_debris(mesh: Mesh, shape: Shape3D, xform: Transform3D, lin_vel: Vecto
 	b.sleeping = false
 	_pool_expire[i] = _time + life
 	_pool_used_at[i] = _time
+	_pool_owner[i] = keeper
+	_pool_still[i] = 0.0
 	return b
+
+
+## Hands a "Fall and stay" chunk to its object as rubble, where it lies now.
+func _to_rubble(i: int) -> void:
+	var keeper = _pool_owner[i]
+	_pool_owner[i] = null
+	if _pool_expire[i] < 0.0 or keeper == null or not is_instance_valid(keeper):
+		return
+	var b := _pool[i]
+	var mi: MeshInstance3D = b.get_child(0)
+	var cs: CollisionShape3D = b.get_child(1)
+	keeper.add_rubble(mi.mesh, cs.shape, b.global_transform * Transform3D(Basis.from_scale(mi.scale), Vector3.ZERO))
 
 
 func _release(i: int) -> void:
@@ -159,6 +182,7 @@ func _release(i: int) -> void:
 	b.angular_velocity = Vector3.ZERO
 	b.global_position = Vector3(0, -10000 - i * 10, 0)
 	_pool_expire[i] = -1.0
+	_pool_owner[i] = null
 
 
 func get_debris_alive() -> int:
@@ -202,7 +226,20 @@ func spawn_fx(scene: PackedScene, world_pos: Vector3) -> void:
 func _physics_process(delta: float) -> void:
 	_time += delta
 	for i in _pool.size():
-		if _pool_expire[i] >= 0.0 and _time >= _pool_expire[i]:
+		if _pool_expire[i] < 0.0:
+			continue
+		if _pool_owner[i] != null:
+			# "Fall and stay": becomes rubble once it has been at rest a moment.
+			var b := _pool[i]
+			if b.sleeping or (b.linear_velocity.length_squared() < 0.01 and b.angular_velocity.length_squared() < 0.09):
+				_pool_still[i] += delta
+			else:
+				_pool_still[i] = 0.0
+			if _pool_still[i] > 0.4 or _time >= _pool_expire[i]:
+				_to_rubble(i)
+				_release(i)
+			continue
+		if _time >= _pool_expire[i]:
 			_release(i)
 
 

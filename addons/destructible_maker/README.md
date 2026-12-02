@@ -55,6 +55,12 @@ choose **Make Destructible Part**. Pick the bone, click **Bake**. Call `pop(dire
 
 ### Settings worth knowing
 
+- **Broken pieces**: what happens to pieces once they break off.
+  - *Fall, then vanish* (default): they tumble and disappear after a few seconds.
+  - *Fall and stay*: they land and stay as solid rubble you can walk on (up to `rubble_max` per object,
+    200 by default; the oldest go first). `reset()` clears it.
+  - *Vanish at once*: no falling pieces at all (cheapest).
+  Changing it (or **Debris**) applies to the object straight away, with no re-bake.
 - **Collision**: *Exact* (default) makes each standing piece collide with its own shape, so doorways,
   windows, corners and hollow parts stay open, before and after breaking. *Convex hulls* is a little cheaper
   but fills dents and openings. Rigid props and flying debris use one simple convex shape per piece.
@@ -80,6 +86,7 @@ var ids: PackedStringArray = $House.explode(world_pos, radius, power)
 $House.damage_at(world_pos, 25.0)          # bullets: HP per piece
 $House.break_pieces(["House/12", "House/13"])
 $House.reset()
+$House.broken_pieces = Destructible3D.BrokenPieces.FALL_AND_STAY   # or FALL_THEN_VANISH, VANISH
 
 $House.pieces_broken.connect(func(ids): print(ids.size(), " pieces fell"))
 $House.fully_destroyed.connect(func(): print("gone"))
@@ -114,7 +121,9 @@ $House.apply_state(lost)             # load or receive
 
 ## Limits
 
-- Pieces that fall past the debris budget disappear instead of tumbling.
+- With *Fall, then vanish*, pieces past the debris budget disappear instead of tumbling. With *Fall and
+  stay*, they drop straight down onto whatever is under them instead.
+- Rubble positions are not synced over the network (pieces that drop straight down land the same everywhere).
 - A `Rigid` object's body position is not synced over the network; use your game's own sync for that.
 - Popping a character part hides everything weighted to that bone and its child bones.
 - Baking runs in GDScript on a worker thread: about 1–10 s for most models.

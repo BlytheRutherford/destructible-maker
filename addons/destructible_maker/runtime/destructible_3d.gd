@@ -15,6 +15,12 @@ signal pieces_broken(ids: PackedStringArray)
 signal fully_destroyed()
 
 enum NetworkMode { OFF, HOST, CLIENT }
+## What happens to broken pieces.
+enum BrokenPieces {
+	FALL_THEN_VANISH, ## They fall and tumble, then vanish after debris_life seconds.
+	FALL_AND_STAY, ## They fall and stay on the ground as solid rubble.
+	VANISH, ## They vanish at once (no falling pieces).
+}
 enum PhysicsMode {
 	STATIC, ## One StaticBody3D per section (buildings, walls).
 	RIGID_PARENT, ## The parent RigidBody3D collides; pieces only become debris (crates).
@@ -41,6 +47,10 @@ enum PhysicsMode {
 @export_range(0.0, 1.0) var rigid_break_all_at := 0.5
 
 @export_group("Debris")
+## What broken pieces do: fall then vanish, fall and stay as solid rubble, or vanish at once.
+@export var broken_pieces: BrokenPieces = BrokenPieces.FALL_THEN_VANISH
+## Fall and stay: most rubble pieces kept for this object (the oldest go first).
+@export_range(0, 2000) var rubble_max := 200
 ## Most debris chunks spawned by one blast.
 @export_range(0, 64) var debris_max := 6
 ## Seconds a debris chunk lives.
@@ -70,6 +80,8 @@ var _intact_mis: Array[MeshInstance3D] = []
 var _shapes: Array[CollisionShape3D] = []
 var _bodies: Array[StaticBody3D] = []
 var _built := false
+var _rubble: StaticBody3D
+var _rubble_items: Array = []
 var _destroyed_emitted := false
 
 static var _last_blast_usec := 0
@@ -116,6 +128,8 @@ func _clear_built() -> void:
 			remove_child(c)
 			c.queue_free()
 	_intact_mis.clear()
+	_rubble = null
+	_rubble_items.clear()
 	_shapes.clear()
 	_bodies.clear()
 	_pieces_mi = null
@@ -362,10 +376,78 @@ func reset() -> void:
 	for cs in _shapes:
 		if cs:
 			cs.set_deferred("disabled", false)
+	clear_rubble()
 	if network_mode == NetworkMode.HOST:
 		var srv := _server()
 		if srv and srv.has_method("net_send_reset"):
 			srv.net_send_reset(self)
+
+
+## Removes the rubble left by "Fall and stay".
+func clear_rubble() -> void:
+	if _rubble and is_instance_valid(_rubble):
+		_rubble.queue_free()
+	_rubble = null
+	_rubble_items.clear()
+
+
+## Keeps a piece as solid rubble at `xf` (world space, may include scale). Used by "Fall and stay".
+func add_rubble(mesh: Mesh, shape: Shape3D, xf: Transform3D) -> void:
+	if rubble_max <= 0 or not is_inside_tree() or mesh == null:
+		return
+	if _rubble == null or not is_instance_valid(_rubble):
+		_rubble = StaticBody3D.new()
+		_rubble.name = "Rubble"
+		_rubble.top_level = true
+		_rubble.collision_layer = collision_layer
+		_rubble.collision_mask = 0
+		_add_internal(_rubble)
+		_rubble.global_transform = Transform3D.IDENTITY
+		_rubble_items.clear()
+	while _rubble_items.size() >= rubble_max:
+		for n in _rubble_items.pop_front():
+			if is_instance_valid(n):
+				n.queue_free()
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.transform = xf
+	_rubble.add_child(mi)
+	var item := [mi]
+	if shape:
+		var cs := CollisionShape3D.new()
+		cs.shape = shape
+		cs.transform = xf
+		_rubble.add_child(cs)
+		item.append(cs)
+	_rubble_items.append(item)
+
+
+func get_rubble_count() -> int:
+	return _rubble_items.size()
+
+
+## Pieces that didn't get a falling body drop straight down onto whatever is under them.
+func _drop_rubble(pieces: PackedInt32Array) -> void:
+	if not is_inside_tree() or data == null:
+		return
+	var space := get_world_3d().direct_space_state
+	var exclude: Array[RID] = []
+	if get_parent() is CollisionObject3D:
+		exclude.append((get_parent() as CollisionObject3D).get_rid())
+	var start := maxi(0, pieces.size() - rubble_max)
+	for k in range(start, pieces.size()):
+		var i := pieces[k]
+		var xf := global_transform * Transform3D(Basis(), data.piece_centers[i])
+		var lowest := INF
+		var ab := data.piece_meshes[i].get_aabb() if data.piece_meshes[i] else AABB()
+		for c in 8:
+			lowest = minf(lowest, (xf.basis * ab.get_endpoint(c)).y)
+		var q := PhysicsRayQueryParameters3D.create(xf.origin, xf.origin + Vector3.DOWN * 500.0, collision_mask)
+		q.exclude = exclude
+		var hit := space.intersect_ray(q)
+		if hit:
+			xf.origin.y = (hit.position as Vector3).y - lowest  # bottom resting on what it hit
+		add_rubble(data.piece_meshes[i], data.piece_shapes[i], xf)
 
 
 func is_piece_alive(id: String) -> bool:
@@ -454,7 +536,10 @@ func _apply_breaks(hits: PackedInt32Array, origin_local: Vector3, power: float, 
 			_shapes[i].set_deferred("disabled", true)
 	# Debris: closest direct hits first, then the biggest fallen pieces.
 	var srv := _server()
-	if play_fx and srv and debris_max > 0:
+	var stay := broken_pieces == BrokenPieces.FALL_AND_STAY
+	var fall_max := 0 if broken_pieces == BrokenPieces.VANISH else debris_max
+	var dropped := PackedInt32Array()
+	if play_fx and srv and fall_max > 0:
 		var direct: Array = []
 		for k in direct_count:
 			var i := broken[k]
@@ -466,10 +551,12 @@ func _apply_breaks(hits: PackedInt32Array, origin_local: Vector3, power: float, 
 			fallen.append([-data.piece_volumes[i], i])
 		fallen.sort_custom(func(a, b): return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1]))
 		var base_vel := rigid_parent.linear_velocity if rigid_parent else Vector3.ZERO
-		var budget := debris_max
+		var budget := fall_max
 		for e in direct + fallen:
 			if budget <= 0:
-				break
+				if stay:
+					dropped.append(e[1])
+				continue
 			budget -= 1
 			var i: int = e[1]
 			var c := data.piece_centers[i]
@@ -478,9 +565,14 @@ func _apply_breaks(hits: PackedInt32Array, origin_local: Vector3, power: float, 
 			var vel := base_vel
 			if not is_fall:
 				vel += global_transform.basis * (out.normalized() * (3.0 + 2.0 * power) + Vector3.UP * 2.0)
-			srv.spawn_debris(data.piece_meshes[i], data.piece_shapes[i], global_transform * Transform3D(Basis(), c), vel, _spin_for(i, power), debris_life)
-		if shatter_fx:
-			srv.spawn_fx(shatter_fx, global_transform * origin_local)
+			srv.spawn_debris(data.piece_meshes[i], data.piece_shapes[i], global_transform * Transform3D(Basis(), c), vel, _spin_for(i, power), debris_life * 2.5 if stay else debris_life, self if stay else null)
+	elif stay:
+		dropped = broken.duplicate()
+	if play_fx and srv and shatter_fx:
+		srv.spawn_fx(shatter_fx, global_transform * origin_local)
+	if not dropped.is_empty():
+		# After the broken shapes are off, so pieces land on what is still standing.
+		_drop_rubble.call_deferred(dropped)
 	var ids := PackedStringArray()
 	for i in broken:
 		ids.append(data.piece_ids[i])

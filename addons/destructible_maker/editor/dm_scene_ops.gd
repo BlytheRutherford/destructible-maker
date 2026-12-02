@@ -449,7 +449,7 @@ static func build_scene_root(data: DestructibleData, nm: String, s: Dictionary) 
 
 
 static func _apply_node_settings(d: Node, s: Dictionary) -> void:
-	for k in ["break_on_explosions", "break_on_hits", "hp_per_piece", "support_collapse", "debris_max", "network_mode"]:
+	for k in ["break_on_explosions", "break_on_hits", "hp_per_piece", "support_collapse", "debris_max", "broken_pieces", "network_mode"]:
 		if s.has(k):
 			d.set(k, s[k])
 

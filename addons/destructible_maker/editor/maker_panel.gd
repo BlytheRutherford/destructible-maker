@@ -51,6 +51,7 @@ var _hp_spin: SpinBox
 var _mp: CheckBox
 var _debris: HSlider
 var _debris_label: Label
+var _broken: OptionButton
 var _preview_check: CheckBox
 var _collision: OptionButton
 var _max_tris: SpinBox
@@ -257,8 +258,21 @@ func _build_ui() -> void:
 	deb_row.add_child(_debris)
 	_debris_label = Label.new()
 	_debris_label.text = "6 per blast"
-	_debris.value_changed.connect(func(v: float) -> void: _debris_label.text = "%d per blast" % int(v))
+	_debris.value_changed.connect(func(v: float) -> void:
+		_debris_label.text = "%d per blast" % int(v)
+		_set_on_node("debris_max", int(v)))
 	deb_row.add_child(_debris_label)
+	var br_row := _row("Broken pieces")
+	_broken = OptionButton.new()
+	_broken.add_item("Fall, then vanish", Destructible3D.BrokenPieces.FALL_THEN_VANISH)
+	_broken.add_item("Fall and stay (solid rubble)", Destructible3D.BrokenPieces.FALL_AND_STAY)
+	_broken.add_item("Vanish at once", Destructible3D.BrokenPieces.VANISH)
+	_broken.size_flags_horizontal = SIZE_EXPAND_FILL
+	_broken.tooltip_text = "Fall, then vanish: pieces tumble and disappear after a few seconds.
+Fall and stay: pieces land and stay as solid rubble you can walk on.
+Vanish at once: no falling pieces."
+	_broken.item_selected.connect(func(_i: int) -> void: _set_on_node("broken_pieces", _broken.get_selected_id()))
+	br_row.add_child(_broken)
 	_preview_check = _check("Live crack preview", true, "Shows where the cracks will be in the 3D view.")
 	_preview_check.toggled.connect(func(_on: bool) -> void:
 		_preview_dirty = true
@@ -438,6 +452,10 @@ func _set_source(p_src: Dictionary) -> void:
 		Ops.Kind.REBAKE:
 			_source_label.text = "Re-bake: %s\nOverwrites the old pieces." % src.name
 			_load_settings(src.settings)
+			var dn: Destructible3D = src.destructible
+			if is_instance_valid(dn):
+				_broken.select(_broken.get_item_index(dn.broken_pieces))
+				_debris.value = dn.debris_max
 		Ops.Kind.PART:
 			_source_label.text = "Character part on %s" % (src.skeleton as Skeleton3D).name
 			_bone_pick.clear()
@@ -589,6 +607,8 @@ func _load_settings(s: Dictionary) -> void:
 		_hp_spin.value = s.hp_per_piece
 	if s.has("debris_max"):
 		_debris.value = s.debris_max
+	if s.has("broken_pieces"):
+		_broken.select(_broken.get_item_index(int(s.broken_pieces)))
 	if s.has("network_mode"):
 		_mp.button_pressed = int(s.network_mode) == Destructible3D.NetworkMode.HOST
 	if s.has("collision"):
@@ -619,6 +639,7 @@ func get_settings() -> Dictionary:
 		"break_on_hits": _hits.button_pressed,
 		"hp_per_piece": _hp_spin.value,
 		"debris_max": int(_debris.value),
+		"broken_pieces": _broken.get_selected_id(),
 		"network_mode": Destructible3D.NetworkMode.HOST if _mp.button_pressed else Destructible3D.NetworkMode.OFF,
 		"collision": _collision.get_selected_id(),
 		"max_triangles": int(_max_tris.value),
@@ -649,6 +670,20 @@ func _settings_changed() -> void:
 	if _quiet == 0 and _auto_check and _auto_check.button_pressed and src.get("kind", -1) == Ops.Kind.REBAKE:
 		_rebake_timer = 0.9
 		_status.text = "Re-baking with the new settings…"
+
+
+## Settings that only change how the object behaves go straight onto the baked node (undoable), with no re-bake.
+func _set_on_node(prop: String, value: Variant) -> void:
+	if _quiet > 0 or _building_ui or src.get("kind", -1) != Ops.Kind.REBAKE:
+		return
+	var d: Destructible3D = src.get("destructible")
+	if not is_instance_valid(d) or d.get(prop) == value:
+		return
+	var ur := plugin.get_undo_redo()
+	ur.create_action("Destructible: %s" % prop.capitalize())
+	ur.add_do_property(d, prop, value)
+	ur.add_undo_property(d, prop, d.get(prop))
+	ur.commit_action()
 
 
 ## Bakes now when "Bake automatically" is on (used by Make Destructible).
