@@ -1,0 +1,7 @@
+# Only the add-on goes into Asset Library downloads.
+/.github export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/README.md export-ignore
+/LICENSE export-ignore
+/media export-ignore
