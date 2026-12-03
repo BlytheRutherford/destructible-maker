@@ -1,6 +1,6 @@
 @tool
 extends VBoxContainer
-## The Destructible Maker dock: settings, live crack preview, Bake with
+## The Destroy Anything dock: settings, live crack preview, Bake with
 ## progress and Cancel, piece count and plain-word warnings.
 
 const Ops := preload("res://addons/destructible_maker/editor/dm_scene_ops.gd")
@@ -85,7 +85,7 @@ func _init() -> void:
 func _build_ui() -> void:
 	_building_ui = true
 	var title := Label.new()
-	title.text = "Destructible Maker"
+	title.text = "Destroy Anything"
 	title.add_theme_font_size_override("font_size", 16)
 	add_child(title)
 	# Update banner (hidden until a newer version is found).
@@ -370,7 +370,7 @@ Turn off to bake only when you click Bake (handy for very big models).")
 func set_updater(u: Node) -> void:
 	_updater = u
 	u.update_available.connect(func(v: String, _url: String) -> void:
-		_update_label.text = "Destructible Maker %s is out (you have %s). Fixes and new features: update to keep everything working." % [v, _plugin_version()]
+		_update_label.text = "Destroy Anything %s is out (you have %s). Fixes and new features: update to keep everything working." % [v, _plugin_version()]
 		_update_btn.disabled = false
 		_update_box.visible = true)
 	u.update_finished.connect(func(ok: bool, msg: String) -> void:
@@ -379,7 +379,7 @@ func set_updater(u: Node) -> void:
 		_update_box.visible = true
 		if ok:
 			var dlg := ConfirmationDialog.new()
-			dlg.title = "Destructible Maker updated"
+			dlg.title = "Destroy Anything updated"
 			dlg.dialog_text = msg + "\n\nRestart the editor now?"
 			dlg.ok_button_text = "Restart"
 			dlg.confirmed.connect(func() -> void: EditorInterface.restart_editor(true))

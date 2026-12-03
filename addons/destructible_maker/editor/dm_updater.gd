@@ -1,6 +1,6 @@
 @tool
 extends Node
-## Update check for Destructible Maker (editor only, never in exported games).
+## Update check for Destroy Anything (editor only, never in exported games).
 ##
 ## Once a day it asks GitHub for the latest release. When it is newer than this copy, the dock shows a
 ## banner: "Update now" downloads the release zip and replaces res://addons/destructible_maker/ (then asks
@@ -62,7 +62,7 @@ func _request(url: String, cb: Callable) -> void:
 	_http.request_completed.connect(cb, CONNECT_ONE_SHOT)
 	var err := _http.request(url, PackedStringArray(["User-Agent: DestructibleMaker-Godot", "Accept: application/vnd.github+json"]))
 	if err != OK:
-		push_warning("Destructible Maker: update check failed to start (%d)." % err)
+		push_warning("Destroy Anything: update check failed to start (%d)." % err)
 
 
 func _on_latest(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
@@ -87,9 +87,9 @@ func _on_latest(result: int, code: int, _headers: PackedStringArray, body: Packe
 		update_available.emit(tag, notes_url)
 		var toaster: Variant = EditorInterface.call("get_editor_toaster") if EditorInterface.has_method("get_editor_toaster") else null
 		if toaster != null:
-			toaster.call("push_toast", "Destructible Maker %s is available (you have %s). See the Destructible dock to update." % [tag, current_version])
+			toaster.call("push_toast", "Destroy Anything %s is available (you have %s). See the Destructible dock to update." % [tag, current_version])
 		else:
-			print_rich("[color=orange]Destructible Maker %s is available (you have %s). Update from the Destructible dock.[/color]" % [tag, current_version])
+			print_rich("[color=orange]Destroy Anything %s is available (you have %s). Update from the Destructible dock.[/color]" % [tag, current_version])
 
 
 ## Downloads the latest release and replaces the add-on's files. Restart the editor afterwards.

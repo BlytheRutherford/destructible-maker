@@ -1,7 +1,7 @@
 @tool
 class_name DMGeometry
 extends RefCounted
-## Geometry helpers for Destructible Maker: triangle soups, plane clipping with
+## Geometry helpers for Destroy Anything: triangle soups, plane clipping with
 ## capping (holes supported), ear clipping, connected components and a
 ## ray-parity inside test. Pure math, safe to run on a worker thread.
 

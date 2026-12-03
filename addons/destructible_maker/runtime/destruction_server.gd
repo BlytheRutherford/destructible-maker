@@ -1,5 +1,5 @@
 extends Node
-## DestructionServer (autoload added by the Destructible Maker plugin).
+## DestructionServer (autoload added by the Destroy Anything plugin).
 ##
 ## - DestructionServer.explode(pos, radius, power) breaks every destructible in range.
 ## - Owns the pooled debris bodies (layer 16, mask 1: they never shove players).

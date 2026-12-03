@@ -1,9 +1,11 @@
-# Destructible Maker
+# Destroy Anything
+
+*(formerly Destructible Maker)*
 
 **Break anything in your Godot 4 game, with no lag.** Right-click a model, choose **Make Destructible**, blow it up.
 
 Free (CC BY 4.0) by **Blythe Rutherford**. Use it in any project, including commercial games; just credit
-"Destructible Maker by Blythe Rutherford".
+"Destroy Anything by Blythe Rutherford".
 
 - Any model: `.glb`, `.gltf`, `.fbx`, `.obj`, `.blend`, `.dae`, scenes, CSG, or a model already in your scene. The format is detected by itself.
 - A blast costs about a millisecond: the pieces are baked once in the editor, so nothing is built mid-game.
@@ -16,11 +18,10 @@ Free (CC BY 4.0) by **Blythe Rutherford**. Use it in any project, including comm
 
 ## Install
 
-- **Godot Asset Library:** open the **AssetLib** tab in Godot, search "Destructible Maker", Download, Install.
 - **itch.io:** <https://blytherutherford.itch.io/destructible-maker>
 - **This repo:** copy `addons/destructible_maker` into your project's `addons` folder.
 
-Then tick **Destructible Maker** in **Project > Project Settings > Plugins**.
+Then tick **Destroy Anything** in **Project > Project Settings > Plugins**.
 
 ## Use
 

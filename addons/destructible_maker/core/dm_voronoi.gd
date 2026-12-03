@@ -1,7 +1,7 @@
 @tool
 class_name DMVoronoi
 extends RefCounted
-## Seed placement and Voronoi cells (convex polyhedra) for Destructible Maker.
+## Seed placement and Voronoi cells (convex polyhedra) for Destroy Anything.
 
 enum Pattern { UNIFORM, IMPACT, LAYERED }
 

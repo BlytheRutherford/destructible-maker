@@ -1,4 +1,4 @@
-# Destructible Maker
+# Destroy Anything
 
 Break anything in your Godot 4 game, with no lag when it breaks.
 
@@ -7,16 +7,16 @@ and turns off a few collision shapes. Nothing is built or freed during the blast
 millisecond. Works on Godot 4.4 and newer (tested on 4.4.1 and 4.8 beta 5).
 
 Free under CC BY 4.0 by **Blythe Rutherford**: use it in anything, including commercial games, and put
-"Destructible Maker by Blythe Rutherford" in your credits.
+"Destroy Anything by Blythe Rutherford" in your credits.
 
 ## Install
 
-**From the Asset Library (easiest, and updates come the same way):** in Godot open the **AssetLib** tab,
-search "Destructible Maker", click **Download**, then **Install**.
+**From itch.io or GitHub:** download the zip from <https://blytherutherford.itch.io/destructible-maker>
+or <https://github.com/BlytheRutherford/destructible-maker/releases>.
 
-**By hand:** copy the `destructible_maker` folder into your project's `addons/` folder.
+Copy the `destructible_maker` folder into your project's `addons/` folder.
 
-Then open **Project > Project Settings > Plugins** and tick **Destructible Maker**. This also adds the
+Then open **Project > Project Settings > Plugins** and tick **Destroy Anything**. This also adds the
 `DestructionServer` autoload.
 
 ## Updates

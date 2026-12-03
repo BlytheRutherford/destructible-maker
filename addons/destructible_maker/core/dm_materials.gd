@@ -10,7 +10,7 @@ const MASK_SHADER_PATH := "res://addons/destructible_maker/runtime/piece_mask.gd
 const TEMPLATE := """shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, {CULL}, diffuse_burley, specular_schlick_ggx;
 
-// Destructible Maker piece mask shader.
+// Destroy Anything piece mask shader.
 // Every vertex stores its piece index in UV2.x. The mask texture has one texel
 // per piece: 1 = shown, 0 = hidden (the piece's vertices collapse to a point).
 uniform sampler2D dm_piece_mask : filter_nearest, repeat_disable;
@@ -66,7 +66,7 @@ void fragment() {
 """
 
 const MASK_SNIPPET := """
-	// Destructible Maker piece mask (injected).
+	// Destroy Anything piece mask (injected).
 	{
 		int dm_idx = int(UV2.x + 0.5);
 		float dm_m = texelFetch(dm_piece_mask, ivec2(dm_idx % dm_mask_width, dm_idx / dm_mask_width), 0).r;

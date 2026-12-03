@@ -1,6 +1,6 @@
 @tool
 extends EditorPlugin
-## Destructible Maker editor plugin.
+## Destroy Anything editor plugin.
 
 const Ops := preload("res://addons/destructible_maker/editor/dm_scene_ops.gd")
 const PanelScript := preload("res://addons/destructible_maker/editor/maker_panel.gd")
@@ -96,7 +96,7 @@ func _exit_tree() -> void:
 
 
 func _get_plugin_name() -> String:
-	return "Destructible Maker"
+	return "Destroy Anything"
 
 
 func _get_plugin_icon() -> Texture2D:

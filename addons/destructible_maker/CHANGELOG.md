@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1 (2026-12-02)
+
+**New name: Destroy Anything** (it was Destructible Maker). Only the name changes: the folder is still
+`addons/destructible_maker`, and your scenes, scripts and baked objects keep working as they are.
+
 ## 1.1.0 (2026-12-02)
 
 Update recommended for everyone. Re-bake your objects afterwards to get the new collision.
@@ -62,7 +67,7 @@ about three times cheaper.
 - `reset()` on the host is sent to clients.
 - `damage_at()` skips far sections (faster bullets on big objects).
 - Skinned meshes with an empty skeleton path (the parent skeleton) are found for character parts.
-- New licence: CC BY 4.0. Free for any use; credit "Destructible Maker by Blythe Rutherford".
+- New licence: CC BY 4.0. Free for any use; credit "Destroy Anything by Blythe Rutherford".
 
 ## 1.0.0 (2026-11-30)
 
