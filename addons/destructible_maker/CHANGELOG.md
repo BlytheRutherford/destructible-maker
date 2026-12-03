@@ -67,7 +67,7 @@ about three times cheaper.
 - `reset()` on the host is sent to clients.
 - `damage_at()` skips far sections (faster bullets on big objects).
 - Skinned meshes with an empty skeleton path (the parent skeleton) are found for character parts.
-- New licence: CC BY 4.0. Free for any use; credit "Destroy Anything by Blythe Rutherford".
+- New licence: CC BY 4.0. Free for any use; credit "Blythe Rutherford".
 
 ## 1.0.0 (2026-11-30)
 

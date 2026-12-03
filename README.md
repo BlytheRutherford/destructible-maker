@@ -4,8 +4,8 @@
 
 **Break anything in your Godot 4 game, with no lag.** Right-click a model, choose **Make Destructible**, blow it up.
 
-Free (CC BY 4.0) by **Blythe Rutherford**. Use it in any project, including commercial games; just credit
-"Destroy Anything by Blythe Rutherford".
+Free (CC BY 4.0) by **Blythe Rutherford**. Use it in any project, including commercial games; just put
+"Blythe Rutherford" in your credits.
 
 - Any model: `.glb`, `.gltf`, `.fbx`, `.obj`, `.blend`, `.dae`, scenes, CSG, or a model already in your scene. The format is detected by itself.
 - A blast costs about a millisecond: the pieces are baked once in the editor, so nothing is built mid-game.

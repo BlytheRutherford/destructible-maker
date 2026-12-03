@@ -7,7 +7,7 @@ and turns off a few collision shapes. Nothing is built or freed during the blast
 millisecond. Works on Godot 4.4 and newer (tested on 4.4.1 and 4.8 beta 5).
 
 Free under CC BY 4.0 by **Blythe Rutherford**: use it in anything, including commercial games, and put
-"Destroy Anything by Blythe Rutherford" in your credits.
+"Blythe Rutherford" in your credits.
 
 ## Install
 
